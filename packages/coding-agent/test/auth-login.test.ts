@@ -5,6 +5,7 @@ import { InMemoryModelsStore, type Model, type Provider } from "@earendil-works/
 import { describe, expect, test, vi } from "vitest";
 import { runAuthLogin } from "../src/cli/auth-login.ts";
 import type { LoginTerminal } from "../src/cli/auth-terminal.ts";
+import { ENV_AGENT_DIR, ENV_AUTH_FILE, getAuthPath } from "../src/config.ts";
 import { AuthStorage } from "../src/core/auth-storage.ts";
 import { CredentialSynchronizationError, ModelRuntime } from "../src/core/model-runtime.ts";
 
@@ -114,8 +115,7 @@ const bothMethods: Provider["auth"] = {
 	},
 };
 
-async function setup(auth: Provider["auth"], providerId = PROVIDER_ID) {
-	const credentials = AuthStorage.inMemory();
+async function setup(auth: Provider["auth"], providerId = PROVIDER_ID, credentials = AuthStorage.inMemory()) {
 	const modelRuntime = await ModelRuntime.create({
 		credentials,
 		modelsPath: null,
@@ -145,6 +145,36 @@ function run(
 
 describe("pi auth login", () => {
 	const usage = "Usage: pi auth login <provider> [--api-key] [--no-browser]";
+
+	test("saves API keys and OAuth credentials only to the selected file", async () => {
+		const agentDir = mkdtempSync(join(tmpdir(), "pi-auth-login-"));
+		try {
+			const selected = join(agentDir, "work.json");
+			const defaultFile = join(agentDir, "auth.json");
+			const original = { [PROVIDER_ID]: { type: "api_key", key: "private-key" } };
+			writeFileSync(defaultFile, JSON.stringify(original));
+			vi.stubEnv(ENV_AGENT_DIR, agentDir);
+			vi.stubEnv(ENV_AUTH_FILE, selected);
+			const { modelRuntime } = await setup(bothMethods, PROVIDER_ID, AuthStorage.create(getAuthPath()));
+			const terminal = scriptedTerminal(["work-key", "work-code"]);
+
+			expect(await run([PROVIDER_ID, "--api-key"], modelRuntime, terminal)).toBe(0);
+			expect(terminal.lines).toContain(`Saved API key for Login Test. Credentials saved to ${selected}`);
+			expect(JSON.parse(readFileSync(selected, "utf8"))).toEqual({
+				[PROVIDER_ID]: { type: "api_key", key: "work-key" },
+			});
+			expect(JSON.parse(readFileSync(defaultFile, "utf8"))).toEqual(original);
+
+			expect(await run([PROVIDER_ID], modelRuntime, terminal)).toBe(0);
+			expect(terminal.lines).toContain(`Logged in to Login Test. Credentials saved to ${selected}`);
+			expect(JSON.parse(readFileSync(selected, "utf8"))).toMatchObject({
+				[PROVIDER_ID]: { type: "oauth", access: "access-work-code", refresh: "refresh" },
+			});
+			expect(JSON.parse(readFileSync(defaultFile, "utf8"))).toEqual(original);
+		} finally {
+			rmSync(agentDir, { recursive: true, force: true });
+		}
+	});
 
 	test("requires exactly one provider and known options", async () => {
 		const { modelRuntime } = await setup(bothMethods);

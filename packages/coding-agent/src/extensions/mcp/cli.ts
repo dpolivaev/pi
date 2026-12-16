@@ -8,7 +8,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import chalk from "chalk";
-import { APP_NAME, CONFIG_DIR_NAME } from "../../config.ts";
+import { APP_NAME, CONFIG_DIR_NAME, getAuthPath } from "../../config.ts";
 import { validateMcpServerConfig } from "../../core/mcp-servers.ts";
 import { ModelRuntime } from "../../core/model-runtime.ts";
 import { ProjectTrustStore } from "../../core/trust-manager.ts";
@@ -84,7 +84,7 @@ export interface McpCommandOptions {
 	agentDir: string;
 	/** Defaults to `mcp-auth.json` in the agent directory. */
 	credentials?: McpOAuthCredentialStore;
-	/** Token of a pi provider, for servers with `auth.provider`. Defaults to the agent directory's `auth.json`. */
+	/** Token of a pi provider, for servers with `auth.provider`. */
 	providerToken?: (provider: string) => Promise<string | undefined>;
 	/** Defaults to the platform browser. */
 	openUrl?: (url: string) => void;
@@ -144,7 +144,7 @@ function createConnection(
 }
 
 /**
- * Reads provider tokens from the agent directory's credentials, refreshing expired OAuth tokens like a
+ * Reads saved provider credentials, refreshing expired OAuth tokens like a
  * session does. The model runtime is created on the first request, so servers without `auth.provider`
  * do not load it.
  */
@@ -152,7 +152,7 @@ function createProviderTokenReader(agentDir: string): (provider: string) => Prom
 	let runtime: Promise<ModelRuntime> | undefined;
 	return async (provider) => {
 		runtime ??= ModelRuntime.create({
-			authPath: join(agentDir, "auth.json"),
+			authPath: getAuthPath(agentDir),
 			modelsPath: join(agentDir, "models.json"),
 			refreshOnCreate: false,
 		});

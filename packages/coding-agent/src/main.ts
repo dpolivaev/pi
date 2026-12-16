@@ -37,7 +37,15 @@ import { listModels } from "./cli/list-models.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import { shouldRunFirstTimeSetup, showFirstTimeSetup, showStartupSelector } from "./cli/startup-ui.ts";
-import { APP_NAME, ENV_SESSION_DIR, expandTildePath, getAgentDir, getPackageDir, VERSION } from "./config.ts";
+import {
+	APP_NAME,
+	ENV_SESSION_DIR,
+	expandTildePath,
+	getAgentDir,
+	getAuthPath,
+	getPackageDir,
+	VERSION,
+} from "./config.ts";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "./core/agent-session-runtime.ts";
 import {
 	type AgentSessionRuntimeDiagnostic,
@@ -128,13 +136,17 @@ function isPlainRuntimeMetadataCommand(parsed: Args): boolean {
 	return !parsed.print && parsed.mode === undefined && (parsed.help === true || parsed.listModels !== undefined);
 }
 
+function createAuthCommandRuntime(signal: AbortSignal): Promise<ModelRuntime> {
+	return ModelRuntime.create({ authPath: getAuthPath(), allowModelNetwork: false, signal });
+}
+
 async function runAuthLoginCommand(args: string[]): Promise<number> {
 	const cwd = process.cwd();
 	const agentDir = getAgentDir();
 	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
 	applyHttpProxySettings(settingsManager.getGlobalSettings().httpProxy);
 	configureHttpDispatcher(settingsManager.getHttpIdleTimeoutMs());
-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal: AbortSignal.timeout(15_000) });
+	const modelRuntime = await createAuthCommandRuntime(AbortSignal.timeout(15_000));
 
 	const controller = new AbortController();
 	const interrupt = () => controller.abort();
@@ -155,7 +167,7 @@ async function runAuthLoginCommand(args: string[]): Promise<number> {
 
 async function runAuthLogoutCommand(args: string[]): Promise<number> {
 	const signal = AbortSignal.timeout(15_000);
-	const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
+	const modelRuntime = await createAuthCommandRuntime(signal);
 	return runAuthLogout(args, {
 		modelRuntime,
 		terminal: { write: (line) => console.log(line), error: (line) => console.error(line) },
@@ -203,7 +215,7 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
 		}
 		if (command.kind !== "check") {
 			const signal = AbortSignal.timeout(15_000);
-			const modelRuntime = await ModelRuntime.create({ allowModelNetwork: false, signal });
+			const modelRuntime = await createAuthCommandRuntime(signal);
 			const credential = await resolveCredentialForPrint(
 				parsed,
 				modelRuntime,
@@ -219,7 +231,8 @@ async function runAuthCommand(args: string[]): Promise<boolean> {
 		let result: AuthCheckResult;
 		let credential: string | undefined;
 		try {
-			const credentials = command.noRefresh ? new ReadOnlyAuthStorage() : AuthStorage.create();
+			const authPath = getAuthPath();
+			const credentials = command.noRefresh ? new ReadOnlyAuthStorage(authPath) : AuthStorage.create(authPath);
 			const modelRuntime = await createAuthCheckModelRuntime(credentials);
 			result = await checkProviderAuth(parsed, modelRuntime, { refresh: !command.noRefresh });
 			if (command.credentials && result.status === "ready") {

@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ENV_AGENT_DIR, ENV_AUTH_FILE } from "../src/config.ts";
 import { ProjectTrustStore } from "../src/core/trust-manager.ts";
 import { runMcpCommand } from "../src/extensions/mcp/cli.ts";
 import { startOAuthMcpServer } from "./suite/mcp-oauth-server.ts";
@@ -86,6 +87,29 @@ describe("pi mcp", () => {
 		expect((await run(["login", "fixtures"], servers)).output).toBe(
 			'No MCP server named "fixtures". Did you mean "fixture"? Configured: fixture, broken, parked.',
 		);
+	});
+
+	it("reads provider credentials from the selected file", async () => {
+		const agentDir = mkdtempSync(join(tmpdir(), "pi-mcp-command-"));
+		dirs.push(agentDir);
+		const selected = join(agentDir, "work.json");
+		vi.stubEnv(ENV_AGENT_DIR, agentDir);
+		vi.stubEnv(ENV_AUTH_FILE, selected);
+		const server = await startOAuthMcpServer();
+		try {
+			const openai = { type: "api_key", key: server.issueAccessToken() };
+			writeFileSync(selected, JSON.stringify({ openai }));
+			const mcpAuth = join(agentDir, "mcp-auth.json");
+			writeFileSync(mcpAuth, "{}");
+
+			const result = await run(["list"], { work: { url: server.url, auth: { provider: "openai" } } }, agentDir);
+
+			expect(result).toMatchObject({ exitCode: 0, output: expect.stringContaining("work: connected, 1 tool") });
+			expect(readConfig(selected)).toEqual({ openai });
+			expect(readConfig(mcpAuth)).toEqual({});
+		} finally {
+			await server.close();
+		}
 	});
 
 	it("sends the token of the provider named by auth.provider", async () => {

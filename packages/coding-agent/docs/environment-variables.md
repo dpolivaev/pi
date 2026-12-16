@@ -79,6 +79,7 @@ These variables are read by Pi itself:
 | Variable | Description |
 |----------|-------------|
 | `PI_CODING_AGENT_DIR` | Override the config directory; default is `~/.pi/agent`; overridden by `--agent-dir` |
+| `PI_CODING_AGENT_AUTH_FILE` | Select the file for saved API keys and OAuth credentials. An unset or empty value uses `<agent-dir>/auth.json`, including with `--agent-dir`. See [Provider credentials file](#provider-credentials-file). |
 | `PI_CODING_AGENT_SESSION_DIR` | Override session storage; overridden by `--session-dir` |
 | `PI_PACKAGE_DIR` | Override the package directory, useful for Nix/Guix store paths |
 | `PI_OFFLINE` | Disable automatic startup network requests to `pi.dev`, including both latest-version checks and model catalog refreshes |
@@ -101,3 +102,17 @@ These variables are read by Pi itself:
 | `HTTP_PROXY`, `HTTPS_PROXY` | Proxy outbound HTTP requests |
 
 Provider credentials such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, and provider-specific configuration are listed in [Providers](providers.md#use-an-api-key-from-the-environment).
+
+### Provider credentials file
+
+A launcher can set `PI_CODING_AGENT_AUTH_FILE` before starting Pi. Pi resolves relative paths against the agent directory containing `settings.json` and the default `auth.json`. Absolute paths and paths starting with `~/` are independent of the agent directory.
+
+For example, this uses `<agent-dir>/work.json`, including when `--agent-dir` selects the agent directory:
+
+```bash
+PI_CODING_AGENT_AUTH_FILE=work.json pi
+```
+
+Pi reads and writes saved provider credentials only in the selected file. Login, logout, and OAuth refresh use that file. If the file or a provider entry is missing, Pi does not look in the default file. [Credential precedence](models.md#authenticate) is unchanged, so keys from `models.json` or the environment can still apply.
+
+The override does not move the agent directory, settings, extensions, model configuration, session storage, or MCP server OAuth credentials. Legacy credential migration still targets `<agent-dir>/auth.json`.

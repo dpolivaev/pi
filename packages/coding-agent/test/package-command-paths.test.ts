@@ -15,7 +15,7 @@ import { delimiter, join } from "node:path";
 import { ModelsError } from "@earendil-works/pi-ai";
 import lockfile from "proper-lockfile";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ENV_AGENT_DIR, PACKAGE_NAME, VERSION } from "../src/config.ts";
+import { ENV_AGENT_DIR, ENV_AUTH_FILE, PACKAGE_NAME, VERSION } from "../src/config.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 import { DefaultPackageManager, type ResolvedPaths } from "../src/core/package-manager.ts";
 import { InMemorySettingsStorage, SettingsManager } from "../src/core/settings-manager.ts";
@@ -141,6 +141,7 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 
 	beforeEach(() => {
 		allowNetwork();
+		vi.stubEnv(ENV_AUTH_FILE, undefined);
 		tempDir = join(tmpdir(), `pi-package-commands-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		agentDir = join(tempDir, "agent");
 		projectDir = join(tempDir, "project");
@@ -509,6 +510,20 @@ if (process.platform !== "win32") fs.chmodSync(piPath, 0o755);
 			logSpy.mockRestore();
 			errorSpy.mockRestore();
 		}
+	});
+
+	it("uses the selected credentials file for model catalog refresh", async () => {
+		const authPath = join(tempDir, "work.json");
+		vi.stubEnv(ENV_AUTH_FILE, authPath);
+		const create = vi.spyOn(ModelRuntime, "create");
+		vi.spyOn(ModelRuntime.prototype, "refresh").mockResolvedValue({ aborted: false, errors: new Map() });
+		vi.spyOn(console, "log").mockImplementation(() => {});
+
+		await runPackageCommandDirectly(["update", "--models"]);
+
+		expect(create).toHaveBeenCalledWith(
+			expect.objectContaining({ authPath, modelsPath: join(agentDir, "models.json") }),
+		);
 	});
 
 	it("refreshes only model catalogs with update --models", async () => {

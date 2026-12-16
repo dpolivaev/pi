@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryModelsStore } from "@earendil-works/pi-ai";
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseArgs } from "../src/cli/args.ts";
 import { checkProviderAuth, createAuthCheckModelRuntime, getProviderCredential } from "../src/cli/auth-check.ts";
 import { parseAuthCommand } from "../src/cli/auth-command.ts";
+import { ENV_AGENT_DIR, ENV_AUTH_FILE, getAuthPath } from "../src/config.ts";
 import { AuthStorage, ReadOnlyAuthStorage } from "../src/core/auth-storage.ts";
 import { ModelRuntime } from "../src/core/model-runtime.ts";
 
@@ -97,6 +98,28 @@ describe("auth check command", () => {
 			status: "ready",
 		});
 		expect(refresh).toHaveBeenCalledOnce();
+	});
+
+	test("persists refreshed OAuth credentials only to the selected file", async () => {
+		const selected = join(tempDir, "work.json");
+		const defaultFile = join(tempDir, "auth.json");
+		vi.stubEnv(ENV_AGENT_DIR, tempDir);
+		vi.stubEnv(ENV_AUTH_FILE, selected);
+		const expired = { type: "oauth", access: "expired", refresh: "work-refresh", expires: 0 };
+		const original = { "openai-codex": { ...expired, refresh: "private-refresh" } };
+		writeFileSync(defaultFile, JSON.stringify(original));
+		writeFileSync(selected, JSON.stringify({ "openai-codex": expired }));
+		const runtime = await createRuntime(AuthStorage.create(getAuthPath()));
+		const oauth = runtime.getProvider("openai-codex")?.auth.oauth;
+		if (!oauth) throw new Error("OpenAI Codex OAuth provider is not registered");
+		const fresh = { type: "oauth" as const, access: "fresh", refresh: "rotated", expires: Date.now() + 3_600_000 };
+		vi.spyOn(oauth, "refresh").mockResolvedValue(fresh);
+
+		const result = await checkProviderAuth(parseArgs(["--provider", "openai-codex"]), runtime, { refresh: true });
+
+		expect(result.status).toBe("ready");
+		expect(JSON.parse(readFileSync(selected, "utf8"))).toEqual({ "openai-codex": fresh });
+		expect(JSON.parse(readFileSync(defaultFile, "utf8"))).toEqual(original);
 	});
 
 	test("reports an unknown provider as not ready", async () => {

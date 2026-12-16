@@ -4,7 +4,7 @@ import { homedir } from "os";
 import { basename, dirname, join, resolve, sep, win32 } from "path";
 import { fileURLToPath } from "url";
 import { spawnProcessSync } from "./utils/child-process.ts";
-import { normalizePath, pathsEqual } from "./utils/paths.ts";
+import { normalizePath, pathsEqual, resolvePath } from "./utils/paths.ts";
 import { stripBom } from "./utils/text.ts";
 
 // =============================================================================
@@ -608,6 +608,7 @@ export const VERSION: string = pkg.version || "0.0.0";
 
 // e.g., PI_CODING_AGENT_DIR or TAU_CODING_AGENT_DIR
 export const ENV_AGENT_DIR = `${APP_NAME.toUpperCase()}_CODING_AGENT_DIR`;
+export const ENV_AUTH_FILE = `${APP_NAME.toUpperCase()}_CODING_AGENT_AUTH_FILE`;
 export const ENV_SESSION_DIR = `${APP_NAME.toUpperCase()}_CODING_AGENT_SESSION_DIR`;
 
 export function expandTildePath(path: string): string {
@@ -661,9 +662,10 @@ export function getModelsPath(): string {
 	return join(getAgentDir(), "models.json");
 }
 
-/** Get path to auth.json */
-export function getAuthPath(): string {
-	return join(getAgentDir(), "auth.json");
+/** Get the file for saved provider credentials. */
+export function getAuthPath(agentDir = getAgentDir()): string {
+	const authFile = process.env[ENV_AUTH_FILE];
+	return authFile ? resolvePath(authFile, agentDir) : join(agentDir, "auth.json");
 }
 
 /** Get path to settings.json */
